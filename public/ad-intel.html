@@ -1,0 +1,2624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SureGreet | AdIntel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            paper: '#F7F6F2',
+            card: '#FFFFFF',
+            hairline: '#E4E2DC',
+            ink: '#111214',
+            stoneMuted: '#57534E',
+            stoneLight: '#78716C',
+            heroBg: '#090A0C',
+            stageBg: '#0D0E10',
+            stageCard: '#141619',
+            stageElevated: '#1B1E23',
+            stageBorder: '#26282E',
+          },
+        },
+      },
+    };
+  </script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <style>
+    :root {
+      --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    html {
+      scroll-behavior: smooth;
+    }
+    body {
+      background-color: #F7F6F2;
+      color: #111214;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .stage-dot-grid {
+      background-color: #0D0E10;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+      background-size: 22px 22px;
+    }
+    @keyframes viewEnter {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 12px, 0);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+      }
+    }
+    .animate-view-enter {
+      animation: viewEnter 380ms var(--ease-out-expo) both;
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.84); }
+    }
+    .animate-pulse-dot {
+      animation: pulseDot 1.6s ease-in-out infinite;
+    }
+    @keyframes bucketPulse {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.18); color: #4ADE80; }
+      100% { transform: scale(1); }
+    }
+    .animate-bucket-pulse {
+      animation: bucketPulse 320ms var(--ease-out-expo);
+    }
+    @keyframes toastIn {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 10px, 0);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+      }
+    }
+    .animate-toast {
+      animation: toastIn 240ms var(--ease-out-expo) both;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    a:focus-visible {
+      outline: 2px solid #22C55E;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+    // =========================================================================
+    // 1. AUTH & SUPABASE ADAPTERS (100% LIVE DATA — ZERO HARDCODED ADS/PRESETS)
+    // =========================================================================
+    const URL_PARAMS = new URLSearchParams(window.location.search);
+    const AUTH_KEY = URL_PARAMS.get('key') || URL_PARAMS.get('token') || URL_PARAMS.get('admin_key') || '';
+
+    function withAuthUrl(path) {
+      if (!AUTH_KEY) return path;
+      const sep = path.includes('?') ? '&' : '?';
+      return `${path}${sep}key=${encodeURIComponent(AUTH_KEY)}`;
+    }
+
+    function safeHttpUrl(url) {
+      if (!url || typeof url !== 'string') return '';
+      const trimmed = url.trim();
+      return /^https?:\/\//i.test(trimmed) ? trimmed : '';
+    }
+
+    function displayTradeFromNiche(niche) {
+      const n = String(niche || '').toLowerCase();
+      if (n === 'hvac') return 'HVAC';
+      if (n === 'plumbing') return 'Plumbing';
+      if (n === 'roofing') return 'Roofing';
+      if (n === 'multi_trade' || n === 'all trades') return 'All Trades';
+      return 'HVAC';
+    }
+
+    function apiNicheFromSelect(selectVal) {
+      const s = String(selectVal || '').toLowerCase();
+      if (s === 'hvac') return 'hvac';
+      if (s === 'plumbing') return 'plumbing';
+      if (s === 'roofing') return 'roofing';
+      return 'multi_trade';
+    }
+
+    function displayTier(rawTier, status, overallRating) {
+      if (status !== 'analyzed' && !rawTier && overallRating == null) {
+        return status === 'failed' ? 'FAILED' : 'ANALYZING';
+      }
+      const t = String(rawTier || '').toUpperCase();
+      if (t === 'ELITE_WINNER') return 'ELITE WINNER';
+      if (t === 'STRONG_PERFORMER') return 'STRONG PERFORMER';
+      if (t === 'AVERAGE_FIXABLE') return 'AVERAGE FIXABLE';
+      if (t === 'WEAK_SKIP') return 'WEAK SKIP';
+      const n = Number(overallRating ?? 0);
+      if (n >= 85) return 'ELITE WINNER';
+      if (n >= 70) return 'STRONG PERFORMER';
+      if (n >= 55) return 'AVERAGE FIXABLE';
+      return 'WEAK SKIP';
+    }
+
+    function buildAdArt(row, tradeDisplay, tierDisplay) {
+      const isWeak = tierDisplay === 'WEAK SKIP' || tierDisplay === 'FAILED';
+      const isElite = tierDisplay === 'ELITE WINNER';
+      const isEmerg = String(row.category_bucket || '').toLowerCase().includes('emergency');
+      const icon = isWeak ? 'alert' : isEmerg ? 'bolt' : tradeDisplay === 'Plumbing' ? 'drop' : tradeDisplay === 'Roofing' ? 'roof' : 'ac';
+      const bg = isWeak
+        ? '#3B0A0A'
+        : isElite
+          ? '#062417'
+          : isEmerg
+            ? '#111D35'
+            : tradeDisplay === 'Plumbing'
+              ? '#082F49'
+              : tradeDisplay === 'Roofing'
+                ? '#1C1917'
+                : '#0F1419';
+      const accent = isWeak ? '#FCA5A5' : isEmerg ? '#F59E0B' : '#4ADE80';
+      const accentFg = isWeak ? '#3B0A0A' : '#090A0C';
+      const tag = isWeak
+        ? (tierDisplay === 'FAILED' ? 'AUDIT ERROR' : 'WEAK / SKIP')
+        : row.overall_rating != null
+          ? `${Number(row.overall_rating)}/100 | ${tradeDisplay.toUpperCase()}`.slice(0, 18)
+          : `${tradeDisplay.toUpperCase()} | ${String(row.category_bucket || 'AD').split(' ')[0].toUpperCase()}`.slice(0, 18);
+      const title = String(row.headline || row.advertiser_name || 'ACTIVE AD').toUpperCase().slice(0, 28);
+      const sub = String(row.primary_angle || row.cta_text || `${Number(row.days_active || 0)}d Active`).slice(0, 34);
+      return { bg, accent, accentFg, icon, tag, title, sub };
+    }
+
+    function mapDbAdToUiAd(row, fallbackGeo = '') {
+      const tradeDisplay = displayTradeFromNiche(row.niche);
+      const tierDisplay = displayTier(row.tier_label, row.status, row.overall_rating);
+      const advertiser = row.advertiser_name || 'Advertiser';
+      const initials = advertiser
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0].toUpperCase())
+        .join('') || 'AD';
+      const landingUrl = safeHttpUrl(row.landing_page_url);
+      let displayUrl = 'facebook.com/ads/library';
+      if (landingUrl) {
+        try {
+          const u = new URL(landingUrl);
+          displayUrl = `${u.hostname.replace(/^www\./i, '')}${u.pathname === '/' ? '' : u.pathname}`.slice(0, 46);
+        } catch (_) {}
+      }
+      const adLibraryUrl = /^\d+$/.test(String(row.ad_archive_id || ''))
+        ? `https://www.facebook.com/ads/library/?id=${encodeURIComponent(row.ad_archive_id)}`
+        : landingUrl || 'https://www.facebook.com/ads/library/';
+      const confBase = row.confidence_pct != null
+        ? Math.max(0, Math.min(100, Math.round(Number(row.confidence_pct))))
+        : null;
+      const why = row.why_it_works && typeof row.why_it_works === 'object' ? row.why_it_works : {};
+      const impl = row.how_to_implement && typeof row.how_to_implement === 'object' ? row.how_to_implement : {};
+      const overallRating = row.overall_rating != null ? Math.round(Number(row.overall_rating)) : null;
+
+      return {
+        id: String(row.id),
+        adArchiveId: String(row.ad_archive_id || ''),
+        status: row.status || 'unsorted',
+        trade: tradeDisplay === 'All Trades' ? 'HVAC' : tradeDisplay,
+        advertiser,
+        initials,
+        city: fallbackGeo || 'US Local Market',
+        daysActive: Number(row.days_active || 0),
+        variations: Number(row.variation_count || 1),
+        headline: row.headline || '(No headline)',
+        primaryText: row.primary_text || '',
+        cta: row.cta_text || 'Learn More',
+        url: displayUrl,
+        adLibraryUrl,
+        mediaUrl: safeHttpUrl(row.media_url),
+        mediaType: row.media_type || 'image',
+        category: row.category_bucket || 'Tripwire Offer',
+        creativeFormat: row.creative_format || 'High-Contrast Offer Card',
+        primaryAngle: row.primary_angle || 'Price Anchor',
+        tierRaw: row.tier_label || (overallRating != null ? (overallRating >= 85 ? 'ELITE_WINNER' : overallRating >= 70 ? 'STRONG_PERFORMER' : overallRating >= 55 ? 'AVERAGE_FIXABLE' : 'WEAK_SKIP') : 'AVERAGE_FIXABLE'),
+        tier: tierDisplay,
+        overallRating,
+        confidence: confBase,
+        latencyMs: Number(row.latency_ms || 0),
+        costUsd: Number(row.cost_usd || 0),
+        scores: {
+          hookPower: Number(row.hook_power_score ?? 0),
+          visualExecution: Number(row.visual_execution_score ?? 0),
+          offerClarity: Number(row.offer_clarity_score ?? 0),
+          copyPersuasion: Number(row.copy_persuasion_score ?? 0),
+          replicability: Number(row.replicability_score ?? 0),
+        },
+        whyItWorks: {
+          hookFormula: why.hook_formula || 'Waiting for creative audit...',
+          visualBreakdown: why.visual_breakdown || '—',
+          offerMechanic: why.offer_mechanic || '—',
+          copyStructure: why.copy_structure || '—',
+        },
+        howToImplement: {
+          keepThis: impl.keep_this || '—',
+          upgradeThis: impl.upgrade_this || '—',
+          clientAdaptationTip: impl.client_adaptation_tip || '—',
+        },
+        art: buildAdArt(row, tradeDisplay === 'All Trades' ? 'HVAC' : tradeDisplay, tierDisplay),
+      };
+    }
+
+    function mapDbPlaybookToUi(pb) {
+      if (!pb || typeof pb !== 'object') return null;
+      const patterns = Array.isArray(pb.top_winning_patterns) ? pb.top_winning_patterns : [];
+      const gaps = Array.isArray(pb.creative_gaps_to_beat) ? pb.creative_gaps_to_beat : [];
+      const templates = Array.isArray(pb.ready_to_launch_templates) ? pb.ready_to_launch_templates : [];
+      const sprint = Array.isArray(pb.seven_day_testing_sprint) ? pb.seven_day_testing_sprint : [];
+      return {
+        executiveBreakdown: pb.executive_breakdown || 'Agency implementation playbook synthesized from top-rated ads.',
+        patterns: patterns.map((p) => ({
+          name: p.pattern_name || 'Winning Pattern',
+          why: p.why_it_performs || '—',
+          apply: p.how_to_apply || '—',
+        })),
+        gaps: gaps.map((g) => ({
+          weakness: g.weakness_spotted || '—',
+          betterMove: g.better_move || '—',
+        })),
+        templates: templates.map((t) => ({
+          name: t.template_name || 'Launch Template',
+          angle: t.based_on_angle || '—',
+          format: t.format || 'Ad Concept',
+          brief: t.designer_or_shoot_brief || '—',
+          hook: t.hook_0_to_3s || '—',
+          copy: t.primary_ad_copy || '—',
+          headline: t.headline || '—',
+          cta: t.cta_button || 'Learn More',
+          hypothesis: t.testing_hypothesis || '—',
+        })),
+        sprint: sprint.map((s) => String(s)),
+      };
+    }
+
+    const GROUPING_TABS = {
+      Category: {
+        field: 'category',
+        buckets: [
+          { name: 'Tripwire Offer', dot: '#4ADE80' },
+          { name: 'Emergency Pain', dot: '#F59E0B' },
+          { name: 'Financing & Replacement', dot: '#22C55E' },
+          { name: 'Local Trust & Proof', dot: '#D6D3D1' },
+          { name: 'Diagnostic & Inspection', dot: '#86EFAC' },
+        ],
+      },
+      Format: {
+        field: 'creativeFormat',
+        buckets: [
+          { name: 'Real Tech / Job-Site Video', dot: '#4ADE80' },
+          { name: 'Owner Talking Head', dot: '#22C55E' },
+          { name: 'Before / After Proof', dot: '#86EFAC' },
+          { name: 'High-Contrast Offer Card', dot: '#F59E0B' },
+          { name: 'Review / Social Proof Graphic', dot: '#D6D3D1' },
+          { name: 'Carousel / Multi-Panel', dot: '#60A5FA' },
+          { name: 'Generic Stock / Template', dot: '#FCA5A5' },
+        ],
+      },
+      Angle: {
+        field: 'primaryAngle',
+        buckets: [
+          { name: 'Price Anchor', dot: '#4ADE80' },
+          { name: 'Fear of Costly Breakdown', dot: '#F59E0B' },
+          { name: 'Seasonal Weather Trigger', dot: '#22C55E' },
+          { name: 'Monthly Payment Relief', dot: '#86EFAC' },
+          { name: 'Local Reputation Proof', dot: '#D6D3D1' },
+          { name: 'Fast Same-Day Relief', dot: '#60A5FA' },
+          { name: 'Free Inspection Entry', dot: '#A78BFA' },
+        ],
+      },
+      Tier: {
+        field: 'tier',
+        buckets: [
+          { name: 'ELITE WINNER', dot: '#4ADE80' },
+          { name: 'STRONG PERFORMER', dot: '#22C55E' },
+          { name: 'AVERAGE FIXABLE', dot: '#F59E0B' },
+          { name: 'WEAK SKIP', dot: '#FCA5A5' },
+        ],
+      },
+    };
+
+    function copyToClipboard(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (_) {}
+    }
+
+    // =========================================================================
+    // 2. DELTA-TIME NORMALIZED 3D GEODESIC INTELLIGENCE GLOBE (VIEW 1)
+    // =========================================================================
+    function GeodesicGlobeCanvas({ active }) {
+      const canvasRef = useRef(null);
+      const stateRef = useRef({
+        rotX: 0.34,
+        rotY: 0.42,
+        velX: 0,
+        velY: 0.24,
+        hoverX: 0,
+        hoverY: 0,
+        smoothHoverX: 0,
+        smoothHoverY: 0,
+        dragging: false,
+        lastX: 0,
+        lastY: 0,
+      });
+
+      useEffect(() => {
+        if (!active) return undefined;
+        const canvas = canvasRef.current;
+        if (!canvas) return undefined;
+        const ctx = canvas.getContext('2d');
+        let rafId = 0;
+        let lastTs = performance.now();
+
+        const resize = () => {
+          const rect = canvas.parentElement.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.max(280, Math.floor(rect.width * dpr));
+          canvas.height = Math.max(240, Math.floor(rect.height * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+        resize();
+        window.addEventListener('resize', resize);
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+        if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+
+        const phi = (1 + Math.sqrt(5)) / 2;
+        const norm = (v) => {
+          const l = Math.hypot(v[0], v[1], v[2]) || 1;
+          return [v[0] / l, v[1] / l, v[2] / l];
+        };
+        const baseVerts = [
+          [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
+          [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
+          [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1],
+        ].map(norm);
+
+        const baseFaces = [
+          [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+          [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+          [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+          [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+        ];
+
+        const verts = [...baseVerts];
+        const midCache = new Map();
+        const getMid = (a, b) => {
+          const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+          if (midCache.has(key)) return midCache.get(key);
+          const va = verts[a], vb = verts[b];
+          const idx = verts.length;
+          verts.push(norm([(va[0] + vb[0]) * 0.5, (va[1] + vb[1]) * 0.5, (va[2] + vb[2]) * 0.5]));
+          midCache.set(key, idx);
+          return idx;
+        };
+
+        const edgeSet = new Set();
+        const edges = [];
+        const addEdge = (a, b) => {
+          const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+          if (!edgeSet.has(key)) {
+            edgeSet.add(key);
+            edges.push([a, b]);
+          }
+        };
+
+        baseFaces.forEach(([a, b, c]) => {
+          const ab = getMid(a, b);
+          const bc = getMid(b, c);
+          const ca = getMid(c, a);
+          [
+            [a, ab, ca],
+            [b, bc, ab],
+            [c, ca, bc],
+            [ab, bc, ca],
+          ].forEach(([i, j, k]) => {
+            addEdge(i, j);
+            addEdge(j, k);
+            addEdge(k, i);
+          });
+        });
+
+        const project = (x, y, z, rx, ry, w, h, rad) => {
+          const cy = Math.cos(ry), sy = Math.sin(ry);
+          const x1 = x * cy - z * sy;
+          const z1 = x * sy + z * cy;
+          const cx = Math.cos(rx), sx = Math.sin(rx);
+          const y2 = y * cx - z1 * sx;
+          const z2 = y * sx + z1 * cx;
+          const fov = 3.8;
+          const p = fov / (fov + z2 + 1.45);
+          return {
+            sx: w * 0.5 + x1 * rad * p,
+            sy: h * 0.5 + y2 * rad * p,
+            z: z2,
+            p,
+          };
+        };
+
+        let pulsePhase = 0;
+
+        const render = (now) => {
+          const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+          lastTs = now;
+
+          const st = stateRef.current;
+          const damp = Math.pow(0.04, dt);
+          if (!st.dragging) {
+            st.rotY += st.velY * dt;
+            st.rotX += st.velX * dt;
+            st.velX *= damp;
+            st.velY = st.velY * damp + 0.24 * (1 - damp);
+          }
+
+          const hoverEase = 1 - Math.pow(0.002, dt);
+          st.smoothHoverX += (st.hoverX - st.smoothHoverX) * hoverEase;
+          st.smoothHoverY += (st.hoverY - st.smoothHoverY) * hoverEase;
+
+          pulsePhase += dt * 1.45;
+
+          const rx = st.rotX + st.smoothHoverY * 0.3;
+          const ry = st.rotY + st.smoothHoverX * 0.38;
+
+          const rect = canvas.parentElement.getBoundingClientRect();
+          const w = rect.width;
+          const h = rect.height;
+          const rad = Math.min(w, h) * 0.42;
+
+          ctx.clearRect(0, 0, w, h);
+
+          const bgGlow = ctx.createRadialGradient(w * 0.5, h * 0.5, rad * 0.08, w * 0.5, h * 0.5, rad * 1.32);
+          bgGlow.addColorStop(0, 'rgba(34, 197, 94, 0.14)');
+          bgGlow.addColorStop(0.55, 'rgba(34, 197, 94, 0.04)');
+          bgGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = bgGlow;
+          ctx.beginPath();
+          ctx.arc(w * 0.5, h * 0.5, rad * 1.32, 0, Math.PI * 2);
+          ctx.fill();
+
+          const projVerts = verts.map(([x, y, z]) => project(x, y, z, rx, ry, w, h, rad));
+
+          const sortedEdges = edges
+            .map(([a, b]) => ({
+              a: projVerts[a],
+              b: projVerts[b],
+              avgZ: (projVerts[a].z + projVerts[b].z) * 0.5,
+            }))
+            .sort((e1, e2) => e2.avgZ - e1.avgZ);
+
+          for (let i = 0; i < sortedEdges.length; i++) {
+            const { a, b, avgZ } = sortedEdges[i];
+            const depth = Math.max(0, Math.min(1, (1.1 - avgZ) / 2.2));
+            const alpha = 0.08 + depth * 0.52;
+            ctx.strokeStyle = depth > 0.58
+              ? `rgba(74, 222, 128, ${alpha.toFixed(3)})`
+              : `rgba(34, 197, 94, ${alpha.toFixed(3)})`;
+            ctx.lineWidth = 0.65 + depth * 0.55;
+            ctx.beginPath();
+            ctx.moveTo(a.sx, a.sy);
+            ctx.lineTo(b.sx, b.sy);
+            ctx.stroke();
+          }
+
+          const orbits = [
+            { r: 1.24, tiltX: 0.42, tiltZ: 0.28, speed: 1.0 },
+            { r: 1.33, tiltX: -0.58, tiltZ: -0.35, speed: -0.78 },
+          ];
+          orbits.forEach((orb, oi) => {
+            const segs = 96;
+            const ringPts = [];
+            for (let s = 0; s <= segs; s++) {
+              const t = (s / segs) * Math.PI * 2;
+              const ox = Math.cos(t) * orb.r;
+              const oz = Math.sin(t) * orb.r;
+              const y1 = -oz * Math.sin(orb.tiltX);
+              const z1 = oz * Math.cos(orb.tiltX);
+              const x2 = ox * Math.cos(orb.tiltZ) - y1 * Math.sin(orb.tiltZ);
+              const y2 = ox * Math.sin(orb.tiltZ) + y1 * Math.cos(orb.tiltZ);
+              ringPts.push(project(x2, y2, z1, rx, ry, w, h, rad));
+            }
+
+            ctx.beginPath();
+            for (let s = 0; s < ringPts.length; s++) {
+              if (s === 0) ctx.moveTo(ringPts[s].sx, ringPts[s].sy);
+              else ctx.lineTo(ringPts[s].sx, ringPts[s].sy);
+            }
+            ctx.strokeStyle = oi === 0 ? 'rgba(74, 222, 128, 0.28)' : 'rgba(34, 197, 94, 0.2)';
+            ctx.lineWidth = 1.0;
+            ctx.stroke();
+
+            const wrapped = (((pulsePhase * orb.speed) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+            const pIdx = Math.floor((wrapped / (Math.PI * 2)) * segs);
+            const pt = ringPts[pIdx % segs];
+            const glow = ctx.createRadialGradient(pt.sx, pt.sy, 0, pt.sx, pt.sy, 11);
+            glow.addColorStop(0, 'rgba(187, 247, 208, 0.95)');
+            glow.addColorStop(0.45, 'rgba(74, 222, 128, 0.42)');
+            glow.addColorStop(1, 'rgba(34, 197, 94, 0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(pt.sx, pt.sy, 11, 0, Math.PI * 2);
+            ctx.fill();
+          });
+
+          for (let i = 0; i < projVerts.length; i++) {
+            const pv = projVerts[i];
+            const depth = Math.max(0, Math.min(1, (1.1 - pv.z) / 2.2));
+            if (depth < 0.26) continue;
+            const isHot = i % 5 === 0;
+            const rNode = (isHot ? 2.3 : 1.3) * pv.p;
+            ctx.fillStyle = isHot
+              ? `rgba(187, 247, 208, ${(0.45 + depth * 0.55).toFixed(3)})`
+              : `rgba(74, 222, 128, ${(0.25 + depth * 0.55).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(pv.sx, pv.sy, rNode, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          rafId = requestAnimationFrame(render);
+        };
+
+        rafId = requestAnimationFrame(render);
+        return () => {
+          cancelAnimationFrame(rafId);
+          window.removeEventListener('resize', resize);
+          if (ro) ro.disconnect();
+        };
+      }, [active]);
+
+      const onPointerDown = (e) => {
+        stateRef.current.dragging = true;
+        stateRef.current.lastX = e.clientX;
+        stateRef.current.lastY = e.clientY;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      };
+      const onPointerMove = (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const st = stateRef.current;
+        if (st.dragging) {
+          const dx = e.clientX - st.lastX;
+          const dy = e.clientY - st.lastY;
+          st.rotY += dx * 0.0075;
+          st.rotX += dy * 0.0075;
+          st.velY = dx * 0.14;
+          st.velX = dy * 0.14;
+          st.lastX = e.clientX;
+          st.lastY = e.clientY;
+        } else {
+          st.hoverX = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+          st.hoverY = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+        }
+      };
+      const onPointerUp = () => { stateRef.current.dragging = false; };
+      const onPointerLeave = () => {
+        stateRef.current.dragging = false;
+        stateRef.current.hoverX = 0;
+        stateRef.current.hoverY = 0;
+      };
+
+      return (
+        <div className="flex flex-col items-center">
+          <div
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerLeave={onPointerLeave}
+            className="w-full h-[250px] sm:h-[290px] cursor-grab active:cursor-grabbing select-none"
+          >
+            <canvas ref={canvasRef} className="w-full h-full block" />
+          </div>
+          <p className="font-mono text-[11px] text-[#78716C] tracking-wide mt-1">
+            Drag to rotate | Live multimodal scoring
+          </p>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // 3. 380-PARTICLE VOLUMETRIC EMERALD SPIRAL VORTEX (DELTA-TIME NORMALIZED)
+    // =========================================================================
+    function VolumetricEmeraldVortex({ active, stagePhase, mousePosRef, rippleRef }) {
+      const canvasRef = useRef(null);
+
+      useEffect(() => {
+        if (!active) return undefined;
+        const canvas = canvasRef.current;
+        if (!canvas) return undefined;
+        const ctx = canvas.getContext('2d');
+        let rafId = 0;
+        let lastTs = performance.now();
+
+        const resize = () => {
+          const rect = canvas.parentElement.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.max(320, Math.floor(rect.width * dpr));
+          canvas.height = Math.max(420, Math.floor(rect.height * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+        resize();
+        window.addEventListener('resize', resize);
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+        if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+
+        const arms = 6;
+        const particles = Array.from({ length: 380 }).map((_, i) => ({
+          arm: i % arms,
+          t: Math.random(),
+          spread: (Math.random() - 0.5) * 0.44,
+          speed: 0.14 + Math.random() * 0.2,
+          size: 0.9 + Math.random() * 2.1,
+          mint: i % 3 === 0,
+        }));
+
+        const ripples = [];
+        let lastRippleId = 0;
+        let time = 0;
+        let curCx = 0;
+        let curCy = 0;
+        let velX = 0;
+        let velY = 0;
+        let currentOpacity = 1;
+        let currentScale = 1;
+
+        const render = (now) => {
+          const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+          lastTs = now;
+
+          const rect = canvas.parentElement.getBoundingClientRect();
+          const w = rect.width;
+          const h = rect.height;
+
+          const isMobile = w < 768;
+          const targetBaseX = stagePhase === 'vortex' ? w * 0.5 : (isMobile ? w * 0.5 : w * 0.13);
+          const targetBaseY = h * 0.48;
+
+          const mp = mousePosRef.current;
+          const attractX = mp.active ? (mp.x - targetBaseX) * 0.1 : 0;
+          const attractY = mp.active ? (mp.y - targetBaseY) * 0.1 : 0;
+
+          if (curCx === 0) {
+            curCx = targetBaseX;
+            curCy = targetBaseY;
+          } else {
+            const spring = 1 - Math.pow(0.004, dt);
+            velX = (velX + (targetBaseX + attractX - curCx) * spring * 0.35) * Math.pow(0.06, dt);
+            velY = (velY + (targetBaseY + attractY - curCy) * spring * 0.35) * Math.pow(0.06, dt);
+            curCx += velX;
+            curCy += velY;
+          }
+
+          const targetOpacity = stagePhase === 'vortex' ? 1.0 : 0.14;
+          const targetScale = stagePhase === 'vortex' ? 1.0 : 0.62;
+          const fadeRate = 1 - Math.pow(0.012, dt);
+          currentOpacity += (targetOpacity - currentOpacity) * fadeRate;
+          currentScale += (targetScale - currentScale) * fadeRate;
+
+          if (rippleRef.current.id !== lastRippleId) {
+            lastRippleId = rippleRef.current.id;
+            ripples.push({
+              x: rippleRef.current.x || curCx,
+              y: rippleRef.current.y || curCy,
+              r: 14,
+              alpha: 0.78,
+            });
+          }
+
+          const distToMouse = mp.active ? Math.hypot(mp.x - curCx, mp.y - curCy) : 999;
+          const hoverBoost = distToMouse < 260 ? (1 - distToMouse / 260) * 1.15 : 0;
+          time += dt * (0.95 + hoverBoost);
+
+          ctx.clearRect(0, 0, w, h);
+
+          const maxR = Math.min(w * 0.36, h * 0.44) * currentScale;
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+
+          const cloud = ctx.createRadialGradient(curCx, curCy, maxR * 0.05, curCx, curCy, maxR * 1.18);
+          cloud.addColorStop(0, `rgba(134, 239, 172, ${(0.2 * currentOpacity).toFixed(3)})`);
+          cloud.addColorStop(0.32, `rgba(34, 197, 94, ${(0.15 * currentOpacity).toFixed(3)})`);
+          cloud.addColorStop(0.68, `rgba(16, 185, 129, ${(0.06 * currentOpacity).toFixed(3)})`);
+          cloud.addColorStop(1, 'rgba(16, 185, 129, 0)');
+          ctx.fillStyle = cloud;
+          ctx.beginPath();
+          ctx.arc(curCx, curCy, maxR * 1.18, 0, Math.PI * 2);
+          ctx.fill();
+
+          const arcRadii = [maxR * 0.42, maxR * 0.72, maxR * 0.96];
+          arcRadii.forEach((ar, idx) => {
+            const startA = time * (idx % 2 === 0 ? 0.65 : -0.48) + idx * 1.9;
+            ctx.strokeStyle = `rgba(74, 222, 128, ${(0.16 * currentOpacity).toFixed(3)})`;
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.arc(curCx, curCy, ar, startA, startA + 1.35);
+            ctx.stroke();
+          });
+
+          for (let a = 0; a < arms; a++) {
+            const baseAngle = (a / arms) * Math.PI * 2 - time * 0.85;
+            const grad = ctx.createRadialGradient(curCx, curCy, maxR * 0.1, curCx, curCy, maxR);
+            grad.addColorStop(0, `rgba(134, 239, 172, ${(0.22 * currentOpacity).toFixed(3)})`);
+            grad.addColorStop(0.5, `rgba(34, 197, 94, ${(0.12 * currentOpacity).toFixed(3)})`);
+            grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = 6 * currentScale;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            for (let s = 0; s <= 40; s++) {
+              const u = s / 40;
+              const r = maxR * 0.1 + Math.pow(u, 1.28) * (maxR * 0.9);
+              const theta = baseAngle + u * 3.3;
+              const px = curCx + Math.cos(theta) * r;
+              const py = curCy + Math.sin(theta) * r;
+              if (s === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          }
+
+          for (let i = 0; i < particles.length; i++) {
+            const p = particles[i];
+            p.t -= p.speed * dt * (1 + hoverBoost * 1.4);
+            if (p.t < 0.05) p.t = 0.98 + Math.random() * 0.02;
+
+            const r = maxR * 0.1 + Math.pow(p.t, 1.28) * (maxR * 0.9);
+            const theta = (p.arm / arms) * Math.PI * 2 - time * 0.85 + p.t * 3.3 + p.spread;
+            let px = curCx + Math.cos(theta) * r;
+            let py = curCy + Math.sin(theta) * r;
+
+            if (mp.active) {
+              const dx = mp.x - px;
+              const dy = mp.y - py;
+              const d = Math.hypot(dx, dy);
+              if (d < 130 && d > 1) {
+                const pull = (1 - d / 130) * 14;
+                px += (dx / d) * pull;
+                py += (dy / d) * pull;
+              }
+            }
+
+            const fade = Math.sin(p.t * Math.PI) * currentOpacity;
+            const prevT = Math.min(1, p.t + 0.032);
+            const prevR = maxR * 0.1 + Math.pow(prevT, 1.28) * (maxR * 0.9);
+            const prevTheta = (p.arm / arms) * Math.PI * 2 - time * 0.85 + prevT * 3.3 + p.spread;
+            const tx = curCx + Math.cos(prevTheta) * prevR;
+            const ty = curCy + Math.sin(prevTheta) * prevR;
+
+            ctx.strokeStyle = p.mint
+              ? `rgba(187, 247, 208, ${(0.42 * fade).toFixed(3)})`
+              : `rgba(74, 222, 128, ${(0.34 * fade).toFixed(3)})`;
+            ctx.lineWidth = p.size * 0.85;
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+
+            ctx.fillStyle = p.mint
+              ? `rgba(220, 252, 231, ${(0.88 * fade).toFixed(3)})`
+              : `rgba(74, 222, 128, ${(0.78 * fade).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(px, py, p.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          for (let i = ripples.length - 1; i >= 0; i--) {
+            const rp = ripples[i];
+            rp.r += 260 * dt;
+            rp.alpha *= Math.pow(0.08, dt);
+            if (rp.alpha < 0.015) {
+              ripples.splice(i, 1);
+              continue;
+            }
+            ctx.strokeStyle = `rgba(134, 239, 172, ${rp.alpha.toFixed(3)})`;
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.restore();
+
+          const eye = ctx.createRadialGradient(curCx, curCy, 0, curCx, curCy, maxR * 0.14);
+          eye.addColorStop(0, `rgba(13, 14, 16, ${(0.95 * currentOpacity).toFixed(3)})`);
+          eye.addColorStop(1, 'rgba(13, 14, 16, 0)');
+          ctx.fillStyle = eye;
+          ctx.beginPath();
+          ctx.arc(curCx, curCy, maxR * 0.14, 0, Math.PI * 2);
+          ctx.fill();
+
+          rafId = requestAnimationFrame(render);
+        };
+
+        rafId = requestAnimationFrame(render);
+        return () => {
+          cancelAnimationFrame(rafId);
+          window.removeEventListener('resize', resize);
+          if (ro) ro.disconnect();
+        };
+      }, [active, stagePhase]);
+
+      return (
+        <canvas
+          ref={canvasRef}
+          className="absolute inset-0 w-full h-full pointer-events-none"
+        />
+      );
+    }
+
+    // =========================================================================
+    // 4. REAL CREATIVE RENDERER (WITH CLEAN FALLBACK ON EXPIRED CDN IMAGES)
+    // =========================================================================
+    function TradeIcon({ type, color, size = 14 }) {
+      const props = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: color, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' };
+      if (type === 'ac') {
+        return <svg {...props}><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07" /></svg>;
+      }
+      if (type === 'drop') {
+        return <svg {...props}><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" /></svg>;
+      }
+      if (type === 'roof') {
+        return <svg {...props}><path d="M3 11l9-8 9 8M5 10v10h14V10" /></svg>;
+      }
+      if (type === 'bolt') {
+        return <svg {...props}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>;
+      }
+      if (type === 'star') {
+        return <svg {...props}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>;
+      }
+      if (type === 'alert') {
+        return (
+          <svg {...props}>
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        );
+      }
+      return <svg {...props}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>;
+    }
+
+    function AdCreativeBanner({ ad, size = 'mini' }) {
+      const [imgFailed, setImgFailed] = useState(false);
+      useEffect(() => { setImgFailed(false); }, [ad.mediaUrl]);
+
+      const a = ad.art;
+      const showRealImg = Boolean(ad.mediaUrl && !imgFailed);
+
+      if (showRealImg) {
+        if (size === 'mini') {
+          return (
+            <div className="w-full h-full relative overflow-hidden bg-[#0F1419]">
+              <img
+                src={ad.mediaUrl}
+                alt={ad.headline}
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-cover"
+              />
+              <span className="absolute top-1 right-1 font-mono text-[6px] px-1 py-0.5 rounded bg-black/75 text-white tabular-nums">
+                {ad.daysActive}d
+              </span>
+            </div>
+          );
+        }
+        return (
+          <div className="w-full relative overflow-hidden bg-[#0F1419] aspect-[16/10]">
+            <img
+              src={ad.mediaUrl}
+              alt={ad.headline}
+              onError={() => setImgFailed(true)}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/80 via-black/35 to-transparent flex items-center justify-between font-mono text-[10px] text-white/90">
+              <span className="truncate">{ad.advertiser}</span>
+              <span className="tabular-nums shrink-0">{ad.daysActive}d active</span>
+            </div>
+          </div>
+        );
+      }
+
+      if (size === 'mini') {
+        return (
+          <div
+            className="w-full h-full flex flex-col justify-between p-1.5 select-none overflow-hidden relative"
+            style={{ backgroundColor: a.bg, color: '#FFFFFF' }}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span
+                className="font-mono font-semibold uppercase leading-none px-1 py-0.5 rounded-[2px] truncate"
+                style={{ backgroundColor: a.accent, color: a.accentFg, fontSize: '6.5px' }}
+              >
+                {a.tag}
+              </span>
+              <span className="font-mono text-[6.5px] text-white/75 tabular-nums">{ad.daysActive}d</span>
+            </div>
+            <div>
+              <p className="font-display font-bold leading-[1.05] text-[9px] line-clamp-2">
+                {a.title}
+              </p>
+              <p className="text-[7px] text-white/70 truncate mt-0.5">{a.sub}</p>
+            </div>
+          </div>
+        );
+      }
+
+      const isGallery = size === 'gallery';
+      return (
+        <div
+          className={`w-full relative overflow-hidden flex flex-col justify-between select-none ${
+            isGallery ? 'aspect-[16/10] p-4' : 'aspect-[16/10] p-6'
+          }`}
+          style={{ backgroundColor: a.bg, color: '#FFFFFF' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`font-mono font-semibold uppercase tracking-wider rounded-[4px] ${
+                isGallery ? 'text-[9.5px] px-2 py-0.5' : 'text-[11px] px-2.5 py-1'
+              }`}
+              style={{ backgroundColor: a.accent, color: a.accentFg }}
+            >
+              {a.tag}
+            </span>
+            <div className="flex items-center gap-1.5 text-white/85">
+              <TradeIcon type={a.icon} color={a.accent} size={isGallery ? 13 : 16} />
+              <span className="font-mono text-[10px]">{ad.trade}</span>
+            </div>
+          </div>
+
+          <div className="my-auto py-1">
+            <p
+              className={`font-display font-bold tracking-tight leading-[1.06] ${
+                isGallery ? 'text-lg' : 'text-2xl sm:text-3xl'
+              }`}
+            >
+              {a.title}
+            </p>
+            <p className={`mt-1 text-white/80 ${isGallery ? 'text-xs' : 'text-sm'}`}>
+              {a.sub}
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between pt-2 border-t border-white/15 font-mono text-[10px] text-white/75">
+            <span className="truncate">{ad.advertiser}</span>
+            <span className="tabular-nums">{ad.daysActive}d active</span>
+          </div>
+        </div>
+      );
+    }
+
+    function tierBadgeClass(tier) {
+      if (tier === 'ELITE WINNER') return 'bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]';
+      if (tier === 'STRONG PERFORMER') return 'bg-[#111214] text-[#FFFFFF] border-[#111214]';
+      if (tier === 'WEAK SKIP' || tier === 'FAILED') return 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]';
+      return 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]';
+    }
+
+    // =========================================================================
+    // 5. MAIN APPLICATION (100% REAL APIFY -> OPENAI/GEMINI -> SUPABASE REALTIME)
+    // =========================================================================
+    function App() {
+      const [view, setView] = useState('landing');
+      const [searchInput, setSearchInput] = useState('');
+      const [nicheSelect, setNicheSelect] = useState('HVAC');
+      const [searchError, setSearchError] = useState('');
+      const [submitting, setSubmitting] = useState(false);
+
+      // Recent real Supabase scans ONLY (zero presets)
+      const [recentRuns, setRecentRuns] = useState([]);
+      const [runsLoaded, setRunsLoaded] = useState(false);
+      const [runsError, setRunsError] = useState('');
+      const [realtimeClient, setRealtimeClient] = useState(null);
+      const [realtimeStatus, setRealtimeStatus] = useState('offline'); // 'offline' | 'live' | 'polling'
+
+      // Active run state
+      const [activeRunId, setActiveRunId] = useState(null);
+      const [liveRunStatus, setLiveRunStatus] = useState('');
+      const [liveRunError, setLiveRunError] = useState('');
+      const [liveRunCost, setLiveRunCost] = useState(0);
+      const [liveRunAnalyzedCount, setLiveRunAnalyzedCount] = useState(0);
+      const [liveRunSelectedCount, setLiveRunSelectedCount] = useState(0);
+
+      const [runTitle, setRunTitle] = useState('');
+      const [runTradeBadge, setRunTradeBadge] = useState('HVAC');
+      const [runAds, setRunAds] = useState([]);
+      const [activePlaybook, setActivePlaybook] = useState(null);
+      const [checkedSprint, setCheckedSprint] = useState({});
+
+      // Workspace & sorting state
+      const [workspaceTab, setWorkspaceTab] = useState('teardown'); // 'teardown' | 'playbook'
+      const [stagePhase, setStagePhase] = useState('vortex'); // 'vortex' | 'sorting' | 'done'
+      const [vortexProgress, setVortexProgress] = useState(0);
+      const [groupTab, setGroupTab] = useState('Category');
+      const [eliteOnly, setEliteOnly] = useState(false);
+      const [elapsedSec, setElapsedSec] = useState(0);
+      const [selectedAdId, setSelectedAdId] = useState(null);
+      const [hoveredAdId, setHoveredAdId] = useState(null);
+      const [pulsedBucket, setPulsedBucket] = useState(null);
+
+      // Parabolic flying card state
+      const [flyingCard, setFlyingCard] = useState(null);
+      const [replaySortedIds, setReplaySortedIds] = useState(null);
+
+      // Gallery filters & toast
+      const [galleryStatusFilter, setGalleryStatusFilter] = useState('All Ads');
+      const [galleryTradeFilter, setGalleryTradeFilter] = useState('All');
+      const [toastMsg, setToastMsg] = useState('');
+
+      const [stageDims, setStageDims] = useState({ w: 1180, h: 480 });
+      const stageBodyRef = useRef(null);
+      const inspectorRef = useRef(null);
+      const mousePosRef = useRef({ x: 0, y: 0, active: false });
+      const rippleRef = useRef({ id: 0, x: 0, y: 0 });
+      const flyRafRef = useRef(0);
+      const replayTimersRef = useRef([]);
+      const toastTimerRef = useRef(null);
+      const realtimeChannelRef = useRef(null);
+      const pollIntervalRef = useRef(null);
+      const liveClockRef = useRef(null);
+      const animatedLiveIdsRef = useRef(new Set());
+      const runStartTsRef = useRef(0);
+      const stageDimsRef = useRef(stageDims);
+      const groupTabRef = useRef(groupTab);
+
+      useEffect(() => { stageDimsRef.current = stageDims; }, [stageDims]);
+      useEffect(() => { groupTabRef.current = groupTab; }, [groupTab]);
+
+      const showToast = useCallback((msg) => {
+        setToastMsg(msg);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToastMsg(''), 2600);
+      }, []);
+
+      const cleanupLiveWatchers = useCallback(() => {
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
+        }
+        if (liveClockRef.current) {
+          clearInterval(liveClockRef.current);
+          liveClockRef.current = null;
+        }
+        if (flyRafRef.current) {
+          cancelAnimationFrame(flyRafRef.current);
+          flyRafRef.current = 0;
+        }
+        replayTimersRef.current.forEach((t) => clearTimeout(t));
+        replayTimersRef.current = [];
+        setReplaySortedIds(null);
+        setFlyingCard(null);
+        if (realtimeChannelRef.current && realtimeClient) {
+          try { realtimeClient.removeChannel(realtimeChannelRef.current); } catch (_) {}
+          realtimeChannelRef.current = null;
+        }
+      }, [realtimeClient]);
+
+      // Load real saved scans from Supabase via Express
+      const loadRecentRuns = useCallback(async () => {
+        try {
+          setRunsError('');
+          const res = await fetch(withAuthUrl('/api/ad-analyzer-runs'), { credentials: 'same-origin' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            setRecentRuns([]);
+            setRunsError(data.error || `Could not load scans (HTTP ${res.status}).`);
+            setRunsLoaded(true);
+            return;
+          }
+          setRecentRuns(Array.isArray(data) ? data : []);
+          setRunsLoaded(true);
+        } catch (err) {
+          setRecentRuns([]);
+          setRunsError(String(err.message || err));
+          setRunsLoaded(true);
+        }
+      }, []);
+
+      useEffect(() => {
+        loadRecentRuns();
+        let cancelled = false;
+        (async () => {
+          try {
+            const res = await fetch(withAuthUrl('/api/ad-analyzer-config'), { credentials: 'same-origin' });
+            if (!res.ok) return;
+            const cfg = await res.json();
+            if (cancelled) return;
+            if (cfg.realtimeEnabled && cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase?.createClient) {
+              const client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+                auth: { persistSession: false, autoRefreshToken: false },
+              });
+              setRealtimeClient(client);
+            }
+          } catch (_) {}
+        })();
+        return () => { cancelled = true; };
+      }, [loadRecentRuns]);
+
+      useEffect(() => {
+        const onKeyDown = (e) => {
+          if (e.key === 'Escape' && view === 'workspace') {
+            cleanupLiveWatchers();
+            setView('landing');
+            loadRecentRuns();
+          }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [view, cleanupLiveWatchers, loadRecentRuns]);
+
+      useEffect(() => {
+        const measure = () => {
+          if (!stageBodyRef.current) return;
+          const r = stageBodyRef.current.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            setStageDims({ w: r.width, h: r.height });
+          }
+        };
+        measure();
+        window.addEventListener('resize', measure);
+        return () => window.removeEventListener('resize', measure);
+      }, [view, workspaceTab]);
+
+      useEffect(() => () => cleanupLiveWatchers(), [cleanupLiveWatchers]);
+
+      const activeGroup = GROUPING_TABS[groupTab];
+
+      const visibleAds = useMemo(
+        () => (eliteOnly ? runAds.filter((a) => Number(a.overallRating ?? 0) >= 85) : runAds),
+        [runAds, eliteOnly]
+      );
+
+      const pileCoords = useMemo(() => {
+        const isMobile = stageDims.w < 768;
+        const cx = isMobile ? stageDims.w * 0.5 : stageDims.w * 0.13;
+        const cy = stageDims.h * 0.52;
+        return visibleAds.map((_, idx) => {
+          const angle = idx * 2.39996;
+          const dist = 10 + (idx % 5) * 12;
+          return {
+            x: cx + Math.cos(angle) * dist - 42,
+            y: cy + Math.sin(angle) * dist - 27,
+            rot: ((idx * 11) % 23) - 11,
+          };
+        });
+      }, [visibleAds, stageDims]);
+
+      const getBucketPositions = useCallback((adsList, tabKey, dims) => {
+        const grp = GROUPING_TABS[tabKey];
+        const isMobile = dims.w < 768;
+        const rightLeft = isMobile ? 14 : dims.w * 0.27;
+        const rightW = isMobile ? dims.w - 28 : dims.w * 0.73 - 16;
+        const cols = isMobile ? 2 : (grp.buckets.length <= 4 ? 2 : grp.buckets.length <= 6 ? 3 : 4);
+        const rows = Math.ceil(grp.buckets.length / cols);
+        const gap = 12;
+        const bW = (rightW - gap * (cols - 1)) / cols;
+        const bH = isMobile ? 124 : (dims.h - 30 - gap * (rows - 1)) / rows;
+
+        const slotCounts = {};
+        return adsList.map((ad) => {
+          const val = ad[grp.field];
+          let bIdx = grp.buckets.findIndex((b) => b.name === val);
+          if (bIdx === -1) bIdx = grp.buckets.length - 1;
+
+          const slot = slotCounts[bIdx] || 0;
+          slotCounts[bIdx] = slot + 1;
+
+          const col = bIdx % cols;
+          const row = Math.floor(bIdx / cols);
+          const bx = rightLeft + col * (bW + gap);
+          const by = 14 + row * (bH + gap);
+
+          const cardW = 84;
+          const cardH = 54;
+          const innerCols = Math.max(1, Math.floor((bW - 20) / (cardW + 6)));
+          const sCol = slot % innerCols;
+          const sRow = Math.floor(slot / innerCols);
+
+          return {
+            x: bx + 10 + sCol * (cardW + 6),
+            y: by + 36 + sRow * (cardH + 6),
+            rot: 0,
+            bucketName: grp.buckets[bIdx].name,
+          };
+        });
+      }, []);
+
+      const bucketPositions = useMemo(
+        () => getBucketPositions(visibleAds, groupTab, stageDims),
+        [visibleAds, groupTab, stageDims, getBucketPositions]
+      );
+
+      const launchParabolicFlight = useCallback((ad, from, to) => {
+        if (flyRafRef.current) cancelAnimationFrame(flyRafRef.current);
+        const startTime = performance.now();
+        const duration = 225;
+        const peakY = Math.min(from.y, to.y) - 62;
+
+        const tick = (now) => {
+          const t = Math.min(1, (now - startTime) / duration);
+          const ease = 1 - Math.pow(1 - t, 3);
+          const inv = 1 - ease;
+          const midX = (from.x + to.x) * 0.5;
+          const x = inv * inv * from.x + 2 * inv * ease * midX + ease * ease * to.x;
+          const y = inv * inv * from.y + 2 * inv * ease * peakY + ease * ease * to.y;
+          const rot = from.rot * (1 - ease);
+          const scale = 1 + Math.sin(t * Math.PI) * 0.08;
+          setFlyingCard({ ad, x, y, rot, scale });
+          if (t < 1) {
+            flyRafRef.current = requestAnimationFrame(tick);
+          } else {
+            setFlyingCard(null);
+            setPulsedBucket(to.bucketName);
+          }
+        };
+        flyRafRef.current = requestAnimationFrame(tick);
+      }, []);
+
+      const applyLiveRunSnapshot = useCallback((runRow, rawAdRows) => {
+        if (!runRow) return;
+        const tradeLabel = displayTradeFromNiche(runRow.niche);
+        setRunTitle(runRow.query_brand || 'Live Scan');
+        setRunTradeBadge(tradeLabel);
+        setLiveRunStatus(runRow.status || 'scraping');
+        setLiveRunError(runRow.error_message || '');
+        setLiveRunCost(Number(runRow.total_cost_usd || 0));
+        setLiveRunSelectedCount(Number(runRow.total_ads_selected || 0));
+
+        const mappedAds = Array.isArray(rawAdRows)
+          ? rawAdRows.map((r) => mapDbAdToUiAd(r, runRow.target_geo))
+          : null;
+
+        if (mappedAds) {
+          const analyzedAds = mappedAds.filter((a) => a.status === 'analyzed');
+          const analyzedCount = Math.max(Number(runRow.analyzed_count || 0), analyzedAds.length);
+          setLiveRunAnalyzedCount(analyzedCount);
+
+          if (mappedAds.length > 0) {
+            setRunAds(mappedAds);
+            setSelectedAdId((prev) => (mappedAds.some((a) => a.id === prev) ? prev : mappedAds[0].id));
+            if (runRow.status !== 'completed' && runRow.status !== 'failed') {
+              setStagePhase('sorting');
+              setVortexProgress(Math.min(95, Math.max(35, Math.round((analyzedCount / mappedAds.length) * 100))));
+            }
+
+            const newest = mappedAds.find((a) => a.status === 'analyzed' && !animatedLiveIdsRef.current.has(a.id));
+            if (newest) {
+              animatedLiveIdsRef.current.add(newest.id);
+              const idx = mappedAds.findIndex((a) => a.id === newest.id);
+              const positions = getBucketPositions(mappedAds, groupTabRef.current, stageDimsRef.current);
+              const targetPos = positions[idx];
+              const isMobile = stageDimsRef.current.w < 768;
+              if (targetPos) {
+                launchParabolicFlight(
+                  newest,
+                  {
+                    x: (isMobile ? stageDimsRef.current.w * 0.5 : stageDimsRef.current.w * 0.13) - 42,
+                    y: stageDimsRef.current.h * 0.52 - 27,
+                    rot: ((idx * 11) % 23) - 11,
+                  },
+                  targetPos
+                );
+              }
+              setSelectedAdId(newest.id);
+            }
+          }
+        } else {
+          setLiveRunAnalyzedCount((prev) => Math.max(prev, Number(runRow.analyzed_count || 0)));
+        }
+
+        const mappedPb = mapDbPlaybookToUi(runRow.implementation_playbook);
+        if (mappedPb) {
+          setActivePlaybook(mappedPb);
+        }
+
+        if (runRow.status === 'completed' || runRow.status === 'failed') {
+          setStagePhase('done');
+          setVortexProgress(100);
+          if (liveClockRef.current) {
+            clearInterval(liveClockRef.current);
+            liveClockRef.current = null;
+          }
+          if (pollIntervalRef.current) {
+            clearInterval(pollIntervalRef.current);
+            pollIntervalRef.current = null;
+          }
+          if (runRow.started_at && runRow.completed_at) {
+            const diffSec = Math.max(0.1, (Date.parse(runRow.completed_at) - Date.parse(runRow.started_at)) / 1000);
+            setElapsedSec(diffSec);
+          }
+          loadRecentRuns();
+        } else {
+          const pct =
+            runRow.status === 'scraping'
+              ? 22
+              : runRow.status === 'filtering'
+                ? 42
+                : runRow.status === 'synthesizing'
+                  ? 88
+                  : 60;
+          setVortexProgress((prev) => Math.max(prev, pct));
+        }
+      }, [getBucketPositions, launchParabolicFlight, loadRecentRuns]);
+
+      const triggerReplayLiveSort = useCallback(() => {
+        if (!visibleAds.length) return;
+        replayTimersRef.current.forEach((t) => clearTimeout(t));
+        replayTimersRef.current = [];
+        if (flyRafRef.current) cancelAnimationFrame(flyRafRef.current);
+        setFlyingCard(null);
+        setStagePhase('sorting');
+        setReplaySortedIds(new Set());
+
+        const positions = getBucketPositions(visibleAds, groupTabRef.current, stageDimsRef.current);
+        const isMobile = stageDimsRef.current.w < 768;
+        visibleAds.forEach((ad, idx) => {
+          const t = setTimeout(() => {
+            const targetPos = positions[idx];
+            if (targetPos) {
+              launchParabolicFlight(
+                ad,
+                {
+                  x: (isMobile ? stageDimsRef.current.w * 0.5 : stageDimsRef.current.w * 0.13) - 42,
+                  y: stageDimsRef.current.h * 0.52 - 27,
+                  rot: ((idx * 11) % 23) - 11,
+                },
+                targetPos
+              );
+            }
+            setReplaySortedIds((prev) => {
+              const next = new Set(prev || []);
+              next.add(ad.id);
+              return next;
+            });
+            if (idx === visibleAds.length - 1) {
+              const doneTimer = setTimeout(() => {
+                setReplaySortedIds(null);
+                setStagePhase('done');
+              }, 350);
+              replayTimersRef.current.push(doneTimer);
+            }
+          }, idx * 240);
+          replayTimersRef.current.push(t);
+        });
+      }, [visibleAds, getBucketPositions, launchParabolicFlight]);
+
+      const startLiveTracking = useCallback((runId) => {
+        cleanupLiveWatchers();
+        animatedLiveIdsRef.current = new Set();
+        setActiveRunId(runId);
+        setLiveRunStatus('scraping');
+        setLiveRunError('');
+        setLiveRunCost(0);
+        setLiveRunAnalyzedCount(0);
+        setLiveRunSelectedCount(0);
+        setRunAds([]);
+        setSelectedAdId(null);
+        setActivePlaybook(null);
+        setCheckedSprint({});
+        setEliteOnly(false);
+        setStagePhase('vortex');
+        setVortexProgress(15);
+        setElapsedSec(0);
+        runStartTsRef.current = performance.now();
+
+        liveClockRef.current = setInterval(() => {
+          setElapsedSec((performance.now() - runStartTsRef.current) / 1000);
+        }, 100);
+
+        const fetchSnapshot = async () => {
+          try {
+            const res = await fetch(withAuthUrl(`/api/ad-analyzer-runs/${encodeURIComponent(runId)}`), {
+              credentials: 'same-origin',
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            applyLiveRunSnapshot(data.run, data.ads || []);
+          } catch (_) {}
+        };
+
+        fetchSnapshot();
+        pollIntervalRef.current = setInterval(fetchSnapshot, 2500);
+        setRealtimeStatus('polling');
+
+        if (realtimeClient) {
+          const channel = realtimeClient
+            .channel(`ad-intel-${runId}`)
+            .on(
+              'postgres_changes',
+              { event: 'UPDATE', schema: 'public', table: 'analysis_runs', filter: `id=eq.${runId}` },
+              (payload) => {
+                if (payload?.new) {
+                  applyLiveRunSnapshot(payload.new, null);
+                  fetchSnapshot();
+                }
+              }
+            )
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'ads', filter: `run_id=eq.${runId}` },
+              () => {
+                fetchSnapshot();
+              }
+            )
+            .subscribe((status) => {
+              if (status === 'SUBSCRIBED') setRealtimeStatus('live');
+            });
+          realtimeChannelRef.current = channel;
+        }
+      }, [applyLiveRunSnapshot, cleanupLiveWatchers, realtimeClient]);
+
+      const openRealRun = async (runSummary) => {
+        cleanupLiveWatchers();
+        setSearchError('');
+        setWorkspaceTab('teardown');
+        setGalleryStatusFilter('All Ads');
+        setGalleryTradeFilter('All');
+        setActiveRunId(runSummary.id);
+        setRunTitle(runSummary.query_brand || 'Saved Scan');
+        setRunTradeBadge(displayTradeFromNiche(runSummary.niche));
+        setView('workspace');
+
+        if (['scraping', 'filtering', 'analyzing', 'synthesizing'].includes(runSummary.status)) {
+          startLiveTracking(runSummary.id);
+          return;
+        }
+
+        setLiveRunStatus('loading');
+        setLiveRunError('');
+        setStagePhase('vortex');
+        setVortexProgress(55);
+        setRunAds([]);
+        setSelectedAdId(null);
+        setActivePlaybook(null);
+        setCheckedSprint({});
+        setEliteOnly(false);
+
+        try {
+          const res = await fetch(withAuthUrl(`/api/ad-analyzer-runs/${encodeURIComponent(runSummary.id)}`), {
+            credentials: 'same-origin',
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          const mappedAds = (data.ads || []).map((r) => mapDbAdToUiAd(r, data.run?.target_geo));
+          setLiveRunStatus(data.run?.status || 'completed');
+          setLiveRunError(data.run?.error_message || '');
+          setLiveRunCost(Number(data.run?.total_cost_usd || 0));
+          setLiveRunSelectedCount(Number(data.run?.total_ads_selected || mappedAds.length));
+          setLiveRunAnalyzedCount(Number(data.run?.analyzed_count || mappedAds.filter((a) => a.status === 'analyzed').length));
+          setRunAds(mappedAds);
+          setSelectedAdId(mappedAds[0]?.id || null);
+          setActivePlaybook(mapDbPlaybookToUi(data.run?.implementation_playbook));
+          if (data.run?.started_at && data.run?.completed_at) {
+            setElapsedSec(Math.max(0.1, (Date.parse(data.run.completed_at) - Date.parse(data.run.started_at)) / 1000));
+          } else {
+            setElapsedSec(0);
+          }
+          setStagePhase('done');
+          setVortexProgress(100);
+        } catch (err) {
+          setLiveRunStatus('failed');
+          setLiveRunError(String(err.message || err));
+          setStagePhase('done');
+        }
+      };
+
+      const handleCustomSearch = async (e) => {
+        e.preventDefault();
+        setSearchError('');
+        const q = searchInput.trim();
+        const isMetaUrl = /facebook\.com\/ads\/library/i.test(q);
+        const isMarketMode = !q;
+
+        const labelByNiche = {
+          HVAC: 'Top HVAC Meta Ads (US)',
+          Plumbing: 'Top Plumbing Meta Ads (US)',
+          Roofing: 'Top Roofing Meta Ads (US)',
+          'All Trades': 'Top Home Service Meta Ads (US)',
+        };
+        let brandName = isMarketMode ? (labelByNiche[nicheSelect] || 'Top Trade Meta Ads (US)') : q;
+        if (isMetaUrl) {
+          try {
+            const u = new URL(q);
+            brandName = u.searchParams.get('q') || 'Meta Ad Library Scan';
+          } catch (_) {
+            brandName = 'Meta Ad Library Scan';
+          }
+        }
+
+        setSubmitting(true);
+        try {
+          const res = await fetch(withAuthUrl('/api/ad-analyzer-run'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              query_brand: isMarketMode ? '' : brandName,
+              source_url: isMetaUrl ? q : '',
+              search_mode: isMarketMode ? 'market' : 'brand',
+              niche: apiNicheFromSelect(nicheSelect),
+              target_geo: 'US Local Market',
+              max_raw_ads: isMarketMode ? 36 : 45,
+              top_k: 12,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || `Request failed (HTTP ${res.status})`);
+          }
+
+          setRunTitle(brandName);
+          setRunTradeBadge(nicheSelect);
+          setWorkspaceTab('teardown');
+          setGalleryStatusFilter('All Ads');
+          setGalleryTradeFilter('All');
+          setView('workspace');
+          showToast(isMarketMode ? 'Scanning top competing ads across the US...' : 'Live scan started — scraping Apify & scoring ads');
+          setTimeout(() => startLiveTracking(data.run_id), 40);
+        } catch (err) {
+          setSearchError(String(err.message || err));
+          showToast('Could not start live scan');
+        } finally {
+          setSubmitting(false);
+        }
+      };
+
+      const bucketCounts = useMemo(() => {
+        const counts = {};
+        activeGroup.buckets.forEach((b) => { counts[b.name] = 0; });
+        if (stagePhase !== 'vortex') {
+          const sliceAds = replaySortedIds
+            ? visibleAds.filter((a) => replaySortedIds.has(a.id))
+            : liveRunStatus === 'completed'
+              ? visibleAds
+              : visibleAds.filter((a) => a.status === 'analyzed');
+          sliceAds.forEach((ad) => {
+            const val = ad[activeGroup.field];
+            if (counts[val] !== undefined) counts[val] += 1;
+            else counts[activeGroup.buckets[activeGroup.buckets.length - 1].name] += 1;
+          });
+        }
+        return counts;
+      }, [visibleAds, stagePhase, activeGroup, liveRunStatus, replaySortedIds]);
+
+      const selectedAd = useMemo(
+        () => visibleAds.find((a) => a.id === selectedAdId) || runAds.find((a) => a.id === selectedAdId) || visibleAds[0] || runAds[0] || null,
+        [visibleAds, runAds, selectedAdId]
+      );
+
+      const hoveredAd = useMemo(
+        () => visibleAds.find((a) => a.id === hoveredAdId) || null,
+        [visibleAds, hoveredAdId]
+      );
+
+      const ratedAds = useMemo(
+        () => runAds.filter((a) => a.status === 'analyzed' && a.overallRating != null),
+        [runAds]
+      );
+
+      const avgRating = useMemo(() => {
+        if (!ratedAds.length) return 0;
+        return Math.round(ratedAds.reduce((sum, a) => sum + Number(a.overallRating || 0), 0) / ratedAds.length);
+      }, [ratedAds]);
+
+      const eliteCount = useMemo(
+        () => ratedAds.filter((a) => Number(a.overallRating || 0) >= 85).length,
+        [ratedAds]
+      );
+
+      const filteredGallery = useMemo(() => {
+        return runAds.filter((a) => {
+          if (eliteOnly && Number(a.overallRating ?? 0) < 85) return false;
+          if (galleryTradeFilter !== 'All' && a.trade !== galleryTradeFilter) return false;
+          if (galleryStatusFilter === 'Elite Winners (85+)') return Number(a.overallRating ?? 0) >= 85;
+          if (galleryStatusFilter === 'Strong+ (70+)') return Number(a.overallRating ?? 0) >= 70;
+          if (galleryStatusFilter === 'Proven 30d+') return a.daysActive >= 30;
+          return true;
+        });
+      }, [runAds, galleryStatusFilter, galleryTradeFilter, eliteOnly]);
+
+      // =======================================================================
+      // VIEW 1: MINIMAL SEARCH LANDING PAGE (REAL RECENT SEARCHES ONLY)
+      // =======================================================================
+      if (view === 'landing') {
+        return (
+          <div className="min-h-screen bg-[#F7F6F2] text-[#111214] flex flex-col animate-view-enter">
+            <header className="bg-[#090A0C] text-white border-b border-[#1B1E23]">
+              <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between border-b border-[#1B1E23]">
+                <div className="flex items-center gap-3">
+                  <span className="font-display font-bold text-[17px] tracking-[-0.03em] text-white">
+                    SureGreet
+                  </span>
+                  <span className="h-4 w-px bg-[#26282E]" />
+                  <span className="font-display font-semibold text-[15px] text-[#A1A1AA]">
+                    AdIntel<span className="text-[#4ADE80]">.</span>
+                  </span>
+                </div>
+                <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[#A1A1AA]">
+                  <span className="w-2 h-2 rounded-full bg-[#22C55E] animate-pulse-dot" />
+                  <span className="hidden sm:inline">META AD LIBRARY | APIFY + GPT-5.6</span>
+                  <span className="sm:hidden">LIVE</span>
+                </div>
+              </div>
+
+              <div className="max-w-6xl mx-auto px-5 sm:px-8 py-10 sm:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                <div className="lg:col-span-6 space-y-4">
+                  <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#4ADE80]">
+                    META AD LIBRARY INTELLIGENCE
+                  </p>
+                  <h1 className="font-display font-bold text-[56px] sm:text-[72px] tracking-[-0.04em] leading-none text-white">
+                    AdIntel<span className="text-[#22C55E]">.</span>
+                  </h1>
+                  <p className="font-sans text-[15px] sm:text-[16px] leading-relaxed text-[#A1A1AA] max-w-[460px]">
+                    Find the best-performing US HVAC, plumbing, and roofing ads — rated 0 to 100 with creative breakdowns and ready-to-launch templates.
+                  </p>
+                </div>
+                <div className="lg:col-span-6">
+                  <GeodesicGlobeCanvas active={view === 'landing'} />
+                </div>
+              </div>
+            </header>
+
+            <main className="flex-1 max-w-6xl w-full mx-auto px-5 sm:px-8 -mt-6 pb-14 space-y-8">
+              <div className="space-y-2.5">
+                <form
+                  onSubmit={handleCustomSearch}
+                  className="bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl p-3 sm:p-4 shadow-sm flex flex-col md:flex-row items-stretch md:items-center gap-3"
+                >
+                  <div className="relative flex-1">
+                    <svg
+                      className="w-4 h-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      viewBox="0 0 24 24"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+                    </svg>
+                    <input
+                      type="text"
+                      value={searchInput}
+                      onChange={(e) => { setSearchInput(e.target.value); if (searchError) setSearchError(''); }}
+                      placeholder="Leave blank to find top US winners, or enter a specific advertiser / Meta Ad Library URL..."
+                      aria-label="Search advertiser or Meta Ad Library URL"
+                      className="w-full min-h-[44px] pl-10 pr-4 py-2.5 text-sm bg-[#F7F6F2] text-[#111214] placeholder-[#78716C] border border-[#E4E2DC] rounded-lg focus:bg-white focus:border-[#111214] focus:outline-none transition-colors"
+                    />
+                  </div>
+                  <select
+                    value={nicheSelect}
+                    onChange={(e) => setNicheSelect(e.target.value)}
+                    aria-label="Select trade niche"
+                    className="min-h-[44px] px-3.5 py-2.5 text-sm font-medium bg-[#F7F6F2] text-[#111214] border border-[#E4E2DC] rounded-lg focus:bg-white focus:border-[#111214] focus:outline-none"
+                  >
+                    <option value="HVAC">HVAC</option>
+                    <option value="Plumbing">Plumbing</option>
+                    <option value="Roofing">Roofing</option>
+                    <option value="All Trades">All Trades</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="min-h-[44px] px-6 py-2.5 text-sm font-semibold bg-[#111214] text-white hover:bg-[#27272A] disabled:opacity-60 rounded-lg transition-colors shrink-0"
+                  >
+                    {submitting ? 'Starting...' : (searchInput.trim() ? 'Search advertiser' : 'Find best ads')}
+                  </button>
+                </form>
+
+                <p className="text-[11px] font-mono text-[#78716C] px-1">
+                  Overall mode: leave search blank to pull the highest-impression active ads across competing {nicheSelect} advertisers (max 2 per brand). Or type any specific company / Meta Ad Library URL to audit them alone.
+                </p>
+
+                {searchError && (
+                  <div
+                    role="alert"
+                    className="bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] rounded-lg px-4 py-2.5 text-xs font-medium"
+                  >
+                    {searchError}
+                  </div>
+                )}
+              </div>
+
+              <section className="bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#E4E2DC] flex items-center justify-between">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#78716C] font-semibold">
+                    RECENT SEARCHES
+                  </span>
+                  <span className="font-mono text-[11px] text-[#78716C]">
+                    {runsLoaded ? `${recentRuns.length} saved scan${recentRuns.length === 1 ? '' : 's'}` : 'Loading...'}
+                  </span>
+                </div>
+
+                {runsError ? (
+                  <div className="px-5 py-6 text-xs text-[#B91C1C] bg-[#FEF2F2]">
+                    {runsError}
+                  </div>
+                ) : !runsLoaded ? (
+                  <div className="px-5 py-10 text-center text-xs text-[#78716C] font-mono">
+                    Loading recent scans from Supabase...
+                  </div>
+                ) : recentRuns.length === 0 ? (
+                  <div className="px-5 py-12 text-center space-y-1.5">
+                    <p className="text-sm font-semibold text-[#111214]">No searches yet</p>
+                    <p className="text-xs text-[#78716C]">
+                      Enter a competitor name or paste a Meta Ad Library URL above to scrape via Apify and score with GPT-5.6-sol / GPT-5.5.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#E4E2DC]">
+                    {recentRuns.map((run) => (
+                      <div
+                        key={run.id}
+                        onClick={() => openRealRun(run)}
+                        className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F7F6F2] cursor-pointer transition-colors"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-sans font-semibold text-sm text-[#111214]">
+                              {run.query_brand}
+                            </p>
+                            <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D]">
+                              {displayTradeFromNiche(run.niche)}
+                            </span>
+                            <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-[#F7F6F2] border border-[#E4E2DC] text-[#57534E]">
+                              {run.status}
+                            </span>
+                          </div>
+                          <p className="font-mono text-[11px] text-[#78716C] tabular-nums">
+                            {Number(run.analyzed_count || 0)}/{Number(run.total_ads_selected || 0)} ads | {run.target_geo || 'US Local Market'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openRealRun(run);
+                          }}
+                          className="min-h-[44px] px-4 py-2 text-xs font-semibold bg-[#111214] text-white hover:bg-[#27272A] rounded-lg transition-colors self-start sm:self-auto shrink-0"
+                        >
+                          {run.status === 'completed' ? 'Open scan' : 'Track live scan'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </main>
+          </div>
+        );
+      }
+
+      // =======================================================================
+      // VIEW 2: LIVE WORKSPACE
+      // =======================================================================
+      const phaseHeadline = liveRunStatus === 'failed'
+        ? `Scan failed: ${liveRunError || 'Check API keys and server logs'}`
+        : liveRunStatus === 'loading'
+          ? 'Loading saved scan...'
+          : stagePhase === 'vortex'
+            ? (liveRunStatus === 'scraping'
+              ? 'Scraping live Meta Ad Library creatives via Apify...'
+              : 'Preparing ads for GPT-5.6-sol scoring...')
+            : stagePhase === 'sorting'
+              ? (liveRunStatus === 'synthesizing'
+                ? 'Synthesizing agency implementation playbook with GPT-5.5...'
+                : 'Rating creative anatomy & hooks with GPT-5.6-sol...')
+              : 'All qualified ads rated';
+
+      return (
+        <div className="min-h-screen bg-[#F7F6F2] text-[#111214] animate-view-enter">
+          <nav className="sticky top-0 z-40 bg-[#FFFFFF]/95 backdrop-blur border-b border-[#E4E2DC]">
+            <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    cleanupLiveWatchers();
+                    setView('landing');
+                    loadRecentRuns();
+                  }}
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-medium bg-[#F7F6F2] hover:bg-[#E4E2DC] text-[#111214] border border-[#E4E2DC] rounded-lg transition-colors shrink-0"
+                >
+                  New search
+                </button>
+                <div className="min-w-0 flex items-center gap-2">
+                  <h1 className="font-display font-bold text-base sm:text-lg tracking-tight text-[#111214] truncate">
+                    {runTitle}
+                  </h1>
+                  <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0] shrink-0">
+                    {runTradeBadge}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex bg-[#F7F6F2] border border-[#E4E2DC] rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceTab('teardown')}
+                    className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                      workspaceTab === 'teardown'
+                        ? 'bg-[#FFFFFF] text-[#111214] shadow-xs border border-[#E4E2DC]'
+                        : 'text-[#57534E] hover:text-[#111214]'
+                    }`}
+                  >
+                    Live Teardown
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceTab('playbook')}
+                    className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                      workspaceTab === 'playbook'
+                        ? 'bg-[#FFFFFF] text-[#111214] shadow-xs border border-[#E4E2DC]'
+                        : 'text-[#57534E] hover:text-[#111214]'
+                    }`}
+                  >
+                    Agency Implementation Playbook
+                  </button>
+                </div>
+              </div>
+            </div>
+          </nav>
+
+          <main className="max-w-7xl mx-auto px-4 sm:px-8 py-6 space-y-6">
+            <section
+              aria-label="Live telemetry"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-[#E4E2DC]"
+            >
+              {[
+                { label: 'Status', val: String(liveRunStatus || 'idle').toUpperCase() },
+                { label: 'Qualified Ads', val: liveRunSelectedCount || runAds.length },
+                { label: 'Audited', val: liveRunAnalyzedCount },
+                { label: 'Avg Rating /100', val: avgRating || '—' },
+                { label: 'Elite Winners (85+)', val: eliteCount },
+                { label: 'Run Cost', val: `$${Number(liveRunCost || 0).toFixed(4)}` },
+              ].map((kpi) => (
+                <div key={kpi.label} className="p-4">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#78716C]">
+                    {kpi.label}
+                  </p>
+                  <p className="font-mono text-xl font-semibold tabular-nums text-[#111214] mt-1">
+                    {kpi.val}
+                  </p>
+                </div>
+              ))}
+            </section>
+
+            {workspaceTab === 'teardown' && (
+              <div className="space-y-6">
+                <section className="stage-dot-grid rounded-xl border border-[#26282E] overflow-hidden text-white">
+                  <div className="px-4 py-3 border-b border-[#26282E] bg-[#0D0E10]/90 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 text-xs min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full ${liveRunStatus === 'failed' ? 'bg-[#EF4444]' : 'bg-[#22C55E]'} ${
+                          stagePhase !== 'done' ? 'animate-pulse-dot' : ''
+                        }`}
+                      />
+                      <span className="font-mono text-[#E4E4E7] truncate">
+                        {phaseHeadline}
+                      </span>
+                      {realtimeStatus === 'live' && (
+                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#14532D]/60 text-[#4ADE80] border border-[#22C55E]/30 shrink-0">
+                          REALTIME
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {Object.keys(GROUPING_TABS).map((tab) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setGroupTab(tab)}
+                          className={`min-h-[36px] px-3 py-1 text-xs rounded-md border transition-colors ${
+                            groupTab === tab
+                              ? 'bg-[#1B1E23] text-white border-[#4ADE80]/50 font-semibold'
+                              : 'bg-transparent text-[#A1A1AA] border-transparent hover:text-white hover:bg-[#141619]'
+                          }`}
+                        >
+                          {tab}
+                        </button>
+                      ))}
+                      <span className="h-4 w-px bg-[#26282E] mx-1 hidden sm:inline-block" />
+                      <button
+                        type="button"
+                        onClick={() => setEliteOnly((v) => !v)}
+                        className={`min-h-[36px] px-3 py-1 text-xs rounded-md border transition-colors ${
+                          eliteOnly
+                            ? 'bg-[#14532D] text-[#4ADE80] border-[#22C55E]/60 font-semibold'
+                            : 'bg-transparent text-[#A1A1AA] border-[#26282E] hover:text-white'
+                        }`}
+                      >
+                        Elite Winners Only (85+)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!visibleAds.length}
+                        onClick={triggerReplayLiveSort}
+                        className="min-h-[36px] px-3 py-1 text-xs rounded-md border border-[#26282E] text-[#E4E4E7] hover:bg-[#1B1E23] disabled:opacity-40 transition-colors"
+                      >
+                        Replay Live Sort
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    ref={stageBodyRef}
+                    onMouseMove={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      mousePosRef.current = {
+                        x: e.clientX - r.left,
+                        y: e.clientY - r.top,
+                        active: true,
+                      };
+                    }}
+                    onMouseLeave={() => {
+                      mousePosRef.current.active = false;
+                    }}
+                    onClick={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      rippleRef.current = {
+                        id: rippleRef.current.id + 1,
+                        x: e.clientX - r.left,
+                        y: e.clientY - r.top,
+                      };
+                    }}
+                    className="relative w-full h-[480px] overflow-hidden select-none"
+                  >
+                    <VolumetricEmeraldVortex
+                      active={view === 'workspace' && workspaceTab === 'teardown'}
+                      stagePhase={stagePhase}
+                      mousePosRef={mousePosRef}
+                      rippleRef={rippleRef}
+                    />
+
+                    {stagePhase === 'vortex' && (
+                      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[90%] max-w-md z-20 text-center space-y-2.5 pointer-events-none">
+                        <p className="font-mono text-xs text-[#D4D4D8]">
+                          {liveRunStatus === 'loading'
+                            ? 'Loading completed scan results from Supabase...'
+                            : `Pipeline status: ${liveRunStatus || 'scraping'} — waiting for real ads from Apify & GPT-5.6-sol...`}
+                        </p>
+                        <div className="h-1 w-full bg-[#1B1E23] rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#4ADE80] transition-all duration-100"
+                            style={{ width: `${vortexProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {stagePhase !== 'vortex' && (
+                      <>
+                        <div className="hidden md:flex items-center justify-between absolute top-3.5 left-4 w-[22%] z-10 pointer-events-none">
+                          <span className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                            UNSORTED
+                          </span>
+                          <span className="font-mono text-[11px] text-[#78716C] tabular-nums">
+                            {replaySortedIds
+                              ? visibleAds.filter((a) => !replaySortedIds.has(a.id)).length
+                              : visibleAds.filter((a) => a.status !== 'analyzed').length}
+                          </span>
+                        </div>
+
+                        <div
+                          className={`absolute top-[14px] bottom-[16px] left-3.5 right-3.5 md:left-[27%] md:right-[16px] grid grid-cols-2 ${
+                            activeGroup.buckets.length <= 4
+                              ? 'md:grid-cols-2'
+                              : activeGroup.buckets.length <= 6
+                                ? 'md:grid-cols-3'
+                                : 'md:grid-cols-4'
+                          } gap-3 pointer-events-none`}
+                          style={{
+                            gridTemplateRows: `repeat(${Math.ceil(activeGroup.buckets.length / (stageDims.w < 768 ? 2 : activeGroup.buckets.length <= 4 ? 2 : activeGroup.buckets.length <= 6 ? 3 : 4))}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {activeGroup.buckets.map((b) => (
+                            <div
+                              key={b.name}
+                              className="bg-[#141619]/92 border border-[#26282E] rounded-lg px-3 py-2.5 flex flex-col justify-between"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: b.dot }}
+                                  />
+                                  <span className="text-[11px] font-medium text-[#E4E4E7] truncate">
+                                    {b.name}
+                                  </span>
+                                </div>
+                                <span
+                                  key={`${b.name}-${bucketCounts[b.name]}`}
+                                  className={`font-mono text-[11px] text-[#A1A1AA] tabular-nums ${
+                                    pulsedBucket === b.name ? 'animate-bucket-pulse' : ''
+                                  }`}
+                                >
+                                  {bucketCounts[b.name] || 0}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+
+                    {stagePhase !== 'vortex' && visibleAds.map((ad, idx) => {
+                      const isSorted = replaySortedIds
+                        ? replaySortedIds.has(ad.id)
+                        : (liveRunStatus === 'completed' || ad.status === 'analyzed');
+                      const pos = isSorted ? bucketPositions[idx] : pileCoords[idx];
+                      if (!pos) return null;
+                      const isHovered = hoveredAdId === ad.id;
+                      const isSelected = selectedAd?.id === ad.id;
+                      const isCurrentlyFlying = flyingCard?.ad?.id === ad.id;
+
+                      return (
+                        <button
+                          key={ad.id}
+                          type="button"
+                          onMouseEnter={() => setHoveredAdId(ad.id)}
+                          onMouseLeave={() => setHoveredAdId(null)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedAdId(ad.id);
+                          }}
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            top: 0,
+                            width: '84px',
+                            height: '54px',
+                            transform: `translate3d(${pos.x}px, ${pos.y}px, 0) rotate(${isHovered ? 0 : pos.rot}deg) scale(${isHovered ? 1.12 : 1})`,
+                            opacity: isCurrentlyFlying ? 0 : 1,
+                            zIndex: isHovered ? 40 : isSelected ? 25 : 10 + idx,
+                            transition: 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease',
+                          }}
+                          className={`rounded-md overflow-hidden border text-left shadow-md ${
+                            isSelected
+                              ? 'border-[#4ADE80] ring-2 ring-[#4ADE80]/45'
+                              : 'border-white/15 hover:border-[#4ADE80]'
+                          }`}
+                        >
+                          <AdCreativeBanner ad={ad} size="mini" />
+                        </button>
+                      );
+                    })}
+
+                    {flyingCard && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: 0,
+                          width: '84px',
+                          height: '54px',
+                          transform: `translate3d(${flyingCard.x}px, ${flyingCard.y}px, 0) rotate(${flyingCard.rot}deg) scale(${flyingCard.scale})`,
+                          zIndex: 60,
+                        }}
+                        className="rounded-md overflow-hidden border border-[#4ADE80] shadow-[0_12px_30px_rgba(34,197,94,0.42)] pointer-events-none"
+                      >
+                        <AdCreativeBanner ad={flyingCard.ad} size="mini" />
+                      </div>
+                    )}
+
+                    {hoveredAd && stagePhase !== 'vortex' && (
+                      <div className="absolute bottom-3.5 left-4 z-50 bg-[#090A0C]/95 border border-[#26282E] rounded-md px-3 py-1.5 pointer-events-none flex items-center gap-3 text-xs">
+                        <span className="font-semibold text-white">{hoveredAd.advertiser}</span>
+                        <span className="font-mono text-[10px] text-[#4ADE80]">{hoveredAd.overallRating != null ? `${hoveredAd.overallRating}/100` : hoveredAd.trade}</span>
+                        <span className="font-mono text-[10px] text-[#A1A1AA] tabular-nums">{hoveredAd.daysActive}d</span>
+                        <span className="font-mono text-[10px] text-[#E4E4E7]">{hoveredAd.tier}</span>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {selectedAd && (
+                  <section
+                    ref={inspectorRef}
+                    className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+                  >
+                    <article className="lg:col-span-5 bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl overflow-hidden">
+                      <div className="p-5 space-y-3.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-full bg-[#111214] text-[#4ADE80] font-display font-bold text-xs flex items-center justify-center shrink-0">
+                              {selectedAd.initials}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-[#111214] truncate">
+                                {selectedAd.advertiser}
+                              </p>
+                              <p className="font-mono text-[11px] text-[#78716C] tabular-nums">
+                                Sponsored | Active {selectedAd.daysActive} days | {selectedAd.variations} variations
+                              </p>
+                            </div>
+                          </div>
+                          <a
+                            href={selectedAd.adLibraryUrl || `https://${selectedAd.url}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs font-medium text-[#57534E] hover:text-[#111214] underline underline-offset-4 shrink-0"
+                          >
+                            Open in Ad Library
+                          </a>
+                        </div>
+
+                        <p className="text-[13.5px] leading-relaxed text-[#27272A]">
+                          {selectedAd.primaryText}
+                        </p>
+                      </div>
+
+                      <AdCreativeBanner ad={selectedAd} size="full" />
+
+                      <div className="px-5 py-4 bg-[#F7F6F2] border-t border-[#E4E2DC] flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-mono text-[10px] uppercase text-[#78716C] truncate">
+                            {selectedAd.url}
+                          </p>
+                          <p className="text-sm font-semibold text-[#111214] truncate">
+                            {selectedAd.headline}
+                          </p>
+                        </div>
+                        <span className="px-3.5 py-2 text-xs font-semibold bg-[#FFFFFF] border border-[#E4E2DC] rounded-lg shrink-0">
+                          {selectedAd.cta}
+                        </span>
+                      </div>
+                    </article>
+
+                    <article className="lg:col-span-7 bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl p-5 sm:p-6 space-y-5">
+                      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E4E2DC]">
+                        <div className="flex items-center gap-4">
+                          <div className="bg-[#111214] text-white rounded-xl px-4 py-2.5 text-center min-w-[84px]">
+                            <p className="font-mono text-2xl font-bold leading-none tabular-nums text-[#4ADE80]">
+                              {selectedAd.overallRating != null ? selectedAd.overallRating : '—'}
+                            </p>
+                            <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#A1A1AA] mt-1">
+                              / 100
+                            </p>
+                          </div>
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-block font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded border ${tierBadgeClass(selectedAd.tier)}`}
+                            >
+                              {selectedAd.tier}
+                            </span>
+                            <p className="font-mono text-[11px] text-[#57534E] tabular-nums">
+                              {selectedAd.latencyMs ? `${selectedAd.latencyMs}ms` : 'Pending'} | ${selectedAd.costUsd.toFixed(5)}/ad{selectedAd.confidence != null ? ` | ${selectedAd.confidence}% conf` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            copyToClipboard(
+                              `${selectedAd.advertiser} (${selectedAd.overallRating ?? '—'}/100 - ${selectedAd.tier})\n` +
+                              `Format: ${selectedAd.creativeFormat} | Angle: ${selectedAd.primaryAngle}\n` +
+                              `Keep: ${selectedAd.howToImplement.keepThis}\n` +
+                              `Upgrade: ${selectedAd.howToImplement.upgradeThis}\n` +
+                              `Adapt: ${selectedAd.howToImplement.clientAdaptationTip}`
+                            );
+                            showToast('Creative breakdown copied');
+                          }}
+                          className="min-h-[40px] px-3.5 py-2 text-xs font-semibold bg-[#F7F6F2] text-[#111214] border border-[#E4E2DC] hover:border-[#111214] rounded-lg shrink-0 transition-colors"
+                        >
+                          Copy Breakdown
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          { label: 'Format', val: selectedAd.creativeFormat },
+                          { label: 'Angle', val: selectedAd.primaryAngle },
+                          { label: 'Category', val: selectedAd.category },
+                        ].map((pill) => (
+                          <span
+                            key={pill.label}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F7F6F2] border border-[#E4E2DC] text-xs text-[#111214]"
+                          >
+                            <span className="font-mono text-[10px] uppercase text-[#78716C]">{pill.label}:</span>
+                            <span className="font-medium">{pill.val}</span>
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3.5 pt-1">
+                        {[
+                          { label: 'Hook Power', val: selectedAd.scores.hookPower },
+                          { label: 'Visual Execution', val: selectedAd.scores.visualExecution },
+                          { label: 'Offer Clarity', val: selectedAd.scores.offerClarity },
+                          { label: 'Copy Persuasion', val: selectedAd.scores.copyPersuasion },
+                          { label: 'Replicability', val: selectedAd.scores.replicability },
+                        ].map((s) => {
+                          const barColor = s.val >= 8.5 ? 'bg-[#15803D]' : s.val >= 7.0 ? 'bg-[#111214]' : s.val >= 5.5 ? 'bg-[#B45309]' : 'bg-[#B91C1C]';
+                          return (
+                            <div key={s.label} className="space-y-1.5">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-[#57534E] font-medium">{s.label}</span>
+                                <span className="font-mono font-semibold text-[#111214] tabular-nums">
+                                  {s.val.toFixed(1)} / 10
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full bg-[#ECEAE4] rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${barColor}`}
+                                  style={{
+                                    width: `${Math.min(100, s.val * 10)}%`,
+                                    transition: 'width 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="space-y-3 pt-2 border-t border-[#E4E2DC]">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#78716C] font-semibold">
+                          Why It Works
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div className="bg-[#F7F6F2] border border-[#E4E2DC] rounded-lg p-3.5 space-y-1">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#78716C]">Hook Formula</p>
+                            <p className="text-xs text-[#27272A] leading-relaxed">{selectedAd.whyItWorks.hookFormula}</p>
+                          </div>
+                          <div className="bg-[#F7F6F2] border border-[#E4E2DC] rounded-lg p-3.5 space-y-1">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#78716C]">Visual Breakdown</p>
+                            <p className="text-xs text-[#27272A] leading-relaxed">{selectedAd.whyItWorks.visualBreakdown}</p>
+                          </div>
+                          <div className="bg-[#F7F6F2] border border-[#E4E2DC] rounded-lg p-3.5 space-y-1">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#78716C]">Offer Mechanic</p>
+                            <p className="text-xs text-[#27272A] leading-relaxed">{selectedAd.whyItWorks.offerMechanic}</p>
+                          </div>
+                          <div className="bg-[#F7F6F2] border border-[#E4E2DC] rounded-lg p-3.5 space-y-1">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#78716C]">Copy Structure</p>
+                            <p className="text-xs text-[#27272A] leading-relaxed">{selectedAd.whyItWorks.copyStructure}</p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3 pt-2 border-t border-[#E4E2DC]">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#15803D] font-semibold">
+                          How to Implement
+                        </p>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                          <div className="border-l-4 border-[#15803D] bg-[#F0FDF4] rounded-r-lg p-3.5 space-y-1">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.1em] font-semibold text-[#15803D]">Keep This</p>
+                            <p className="text-xs text-[#27272A] leading-relaxed">{selectedAd.howToImplement.keepThis}</p>
+                          </div>
+                          <div className="border-l-4 border-[#B45309] bg-[#FFFBEB] rounded-r-lg p-3.5 space-y-1">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.1em] font-semibold text-[#B45309]">Upgrade This</p>
+                            <p className="text-xs text-[#27272A] leading-relaxed">{selectedAd.howToImplement.upgradeThis}</p>
+                          </div>
+                          <div className="border-l-4 border-[#111214] bg-[#F7F6F2] rounded-r-lg p-3.5 space-y-1">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.1em] font-semibold text-[#111214]">Client Adaptation Tip</p>
+                            <p className="text-xs text-[#27272A] leading-relaxed">{selectedAd.howToImplement.clientAdaptationTip}</p>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  </section>
+                )}
+
+                {runAds.length > 0 && (
+                  <section className="pt-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {['All Ads', 'Elite Winners (85+)', 'Strong+ (70+)', 'Proven 30d+'].map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => setGalleryStatusFilter(f)}
+                            className={`min-h-[40px] px-3.5 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                              galleryStatusFilter === f
+                                ? 'bg-[#111214] text-white border-[#111214]'
+                                : 'bg-[#FFFFFF] text-[#57534E] border-[#E4E2DC] hover:border-[#111214] hover:text-[#111214]'
+                            }`}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {['All', 'HVAC', 'Plumbing', 'Roofing'].map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setGalleryTradeFilter(t)}
+                            className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-lg border transition-colors ${
+                              galleryTradeFilter === t
+                                ? 'bg-[#15803D] text-white border-[#15803D]'
+                                : 'bg-[#FFFFFF] text-[#57534E] border-[#E4E2DC] hover:border-[#111214]'
+                            }`}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      {filteredGallery.map((ad) => {
+                        const isSel = selectedAd?.id === ad.id;
+                        return (
+                          <article
+                            key={ad.id}
+                            onClick={() => {
+                              setSelectedAdId(ad.id);
+                              inspectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
+                            className={`cursor-pointer bg-[#FFFFFF] border rounded-xl overflow-hidden flex flex-col justify-between transition-all ${
+                              isSel
+                                ? 'border-[#111214] ring-1 ring-[#111214]'
+                                : 'border-[#E4E2DC] hover:border-[#111214]'
+                            }`}
+                          >
+                            <div>
+                              <AdCreativeBanner ad={ad} size="gallery" />
+                              <div className="p-3.5 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-[#111214] truncate">
+                                    {ad.advertiser}
+                                  </span>
+                                  <span className="font-mono text-[10px] text-[#78716C] tabular-nums shrink-0">
+                                    {ad.daysActive}d | {ad.variations}v
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[#57534E] line-clamp-1">
+                                  {ad.headline}
+                                </p>
+                                <div className="flex items-center justify-between pt-1">
+                                  <span
+                                    className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded border ${tierBadgeClass(ad.tier)}`}
+                                  >
+                                    {ad.tier}
+                                  </span>
+                                  <span className="font-mono text-xs font-bold text-[#111214] tabular-nums">
+                                    {ad.overallRating != null ? `${ad.overallRating}/100` : '—'}
+                                  </span>
+                                </div>
+                                <p className="font-mono text-[10px] text-[#78716C] truncate">
+                                  {ad.creativeFormat}
+                                </p>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {workspaceTab === 'playbook' && (
+              !activePlaybook ? (
+                <section className="bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl p-10 text-center space-y-2">
+                  <p className="text-sm font-semibold text-[#111214]">
+                    {liveRunStatus === 'failed'
+                      ? 'Implementation playbook unavailable because the scan failed.'
+                      : 'Synthesizing agency implementation playbook with GPT-5.5...'}
+                  </p>
+                  <p className="text-xs text-[#78716C]">
+                    {liveRunStatus === 'failed'
+                      ? (liveRunError || 'Check your API keys and run the search again.')
+                      : 'Once ad ratings finish, your winning patterns, creative gaps, 3 ready-to-launch templates, and 7-day sprint will appear here automatically.'}
+                  </p>
+                </section>
+              ) : (
+                <div className="space-y-6 animate-view-enter">
+                  <section className="bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl p-6 space-y-2">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#78716C]">
+                      EXECUTIVE BREAKDOWN
+                    </p>
+                    <p className="text-base sm:text-lg font-medium text-[#111214] leading-relaxed">
+                      {activePlaybook.executiveBreakdown}
+                    </p>
+                  </section>
+
+                  <section className="space-y-3">
+                    <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#15803D] font-semibold">
+                      Top Winning Patterns
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {activePlaybook.patterns.map((p, idx) => (
+                        <article key={`${p.name}-${idx}`} className="bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl p-5 space-y-2.5">
+                          <h3 className="font-display font-bold text-sm text-[#111214]">{p.name}</h3>
+                          <p className="text-xs text-[#57534E] leading-relaxed">
+                            <strong className="text-[#111214]">Why it performs:</strong> {p.why}
+                          </p>
+                          <p className="text-xs text-[#15803D] leading-relaxed">
+                            <strong>How to apply:</strong> {p.apply}
+                          </p>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl overflow-hidden">
+                    <div className="px-5 py-3.5 border-b border-[#E4E2DC]">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#B45309] font-semibold">
+                        Creative Gaps to Beat
+                      </p>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#F7F6F2] border-b border-[#E4E2DC] font-mono text-[10px] uppercase text-[#78716C]">
+                            <th className="py-2.5 px-5 font-semibold">Weakness Spotted</th>
+                            <th className="py-2.5 px-5 font-semibold">Better Move</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E4E2DC] text-xs">
+                          {activePlaybook.gaps.map((row, idx) => (
+                            <tr key={idx}>
+                              <td className="py-3.5 px-5 text-[#B45309] font-medium">{row.weakness}</td>
+                              <td className="py-3.5 px-5 text-[#15803D] font-medium">{row.betterMove}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+
+                  <section className="space-y-3">
+                    <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#111214] font-semibold">
+                      Ready-to-Launch Templates
+                    </p>
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                      {activePlaybook.templates.map((t, idx) => (
+                        <article
+                          key={`${t.name}-${idx}`}
+                          className="bg-[#FFFFFF] border border-[#E4E2DC] rounded-xl p-5 flex flex-col justify-between space-y-4"
+                        >
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase text-[#78716C]">
+                              <span>Template 0{idx + 1}</span>
+                              <span className="px-2 py-0.5 rounded bg-[#F7F6F2] border border-[#E4E2DC] text-[#111214] truncate max-w-[170px]">
+                                {t.format}
+                              </span>
+                            </div>
+                            <h3 className="font-display font-bold text-base text-[#111214]">
+                              {t.name}
+                            </h3>
+                            <p className="text-[11px] font-mono text-[#15803D]">
+                              Angle: {t.angle}
+                            </p>
+                            <p className="text-xs text-[#57534E] leading-relaxed">
+                              <strong className="text-[#111214]">0-3s Hook:</strong> {t.hook}
+                            </p>
+                            <p className="text-xs text-[#57534E] leading-relaxed">
+                              <strong className="text-[#111214]">Visual / Shoot Brief:</strong> {t.brief}
+                            </p>
+                            <div className="bg-[#F7F6F2] border border-[#E4E2DC] rounded-lg p-3.5 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold text-[#111214]">{t.headline}</p>
+                                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white border border-[#E4E2DC] text-[#111214] shrink-0">
+                                  {t.cta}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#44403C] leading-relaxed whitespace-pre-line">{t.copy}</p>
+                            </div>
+                            <p className="text-xs text-[#57534E]">
+                              <strong className="text-[#111214]">Hypothesis:</strong> {t.hypothesis}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              copyToClipboard(
+                                `TEMPLATE: ${t.name}\nFORMAT: ${t.format}\nANGLE: ${t.angle}\n` +
+                                `HOOK (0-3s): ${t.hook}\nVISUAL BRIEF: ${t.brief}\n` +
+                                `HEADLINE: ${t.headline}\nPRIMARY COPY:\n${t.copy}\nCTA: ${t.cta}\n` +
+                                `HYPOTHESIS: ${t.hypothesis}`
+                              );
+                              showToast(`Copied "${t.name}"`);
+                            }}
+                            className="min-h-[44px] w-full py-2.5 text-xs font-semibold border border-[#111214] text-[#111214] hover:bg-[#111214] hover:text-white rounded-lg transition-colors"
+                          >
+                            Copy Template
+                          </button>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="bg-[#111214] text-white rounded-xl p-6 space-y-4 border border-[#26282E]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#4ADE80] font-semibold">
+                        7-Day Testing Sprint
+                      </span>
+                      <span className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
+                        {Object.values(checkedSprint).filter(Boolean).length}/{activePlaybook.sprint.length} done
+                      </span>
+                    </div>
+                    <div className="space-y-2.5">
+                      {activePlaybook.sprint.map((stepText, idx) => {
+                        const checked = Boolean(checkedSprint[idx]);
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() =>
+                              setCheckedSprint((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                            }
+                            className={`w-full text-left flex items-start gap-3 p-3.5 rounded-lg border transition-colors ${
+                              checked
+                                ? 'bg-[#052E16]/60 border-[#22C55E]/50 text-[#D4D4D8] line-through'
+                                : 'bg-[#18181B] border-[#26282E] text-white hover:border-[#4ADE80]/50'
+                            }`}
+                          >
+                            <span
+                              className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                checked ? 'bg-[#22C55E] border-[#22C55E] text-[#090A0C]' : 'border-[#52525B]'
+                              }`}
+                            >
+                              {checked ? '✓' : ''}
+                            </span>
+                            <span className="text-xs sm:text-sm leading-relaxed">{stepText}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </div>
+              )
+            )}
+          </main>
+
+          {toastMsg && (
+            <div
+              role="status"
+              className="fixed bottom-5 right-5 z-50 bg-[#111214] text-white border border-[#26282E] px-4 py-2.5 rounded-lg shadow-lg text-xs font-medium flex items-center gap-2 animate-toast"
+            >
+              <span className="w-2 h-2 rounded-full bg-[#4ADE80]" />
+              <span>{toastMsg}</span>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>

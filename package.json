@@ -1,0 +1,18 @@
+{
+  "name": "suregreet-ad-intel",
+  "version": "1.0.0",
+  "description": "Standalone Meta Ad Intelligence Analyzer (Apify + OpenAI/Gemini + Supabase Realtime) for SureGreet AI",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node --max-old-space-size=384 src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}
